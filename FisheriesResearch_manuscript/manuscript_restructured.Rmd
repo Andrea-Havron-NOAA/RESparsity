@@ -84,7 +84,12 @@ models, this advantage was eroded by the plus group, which sums over
 every past cohort and creates dependencies among many random effects.
 Treating numbers-at-age as random effects (or an auxiliary variable)
 removed these dependencies, but only reduced run times for time series
-exceeding 100 years. [Eric: MCMC results.] Collectively, our results
+exceeding 100 years. In an exploratory analysis using MCMC, the
+parameterization that was sparse under maximum likelihood also sampled
+more efficiently when survival was deterministic, whereas treating
+numbers-at-age as random effects with an estimated process error
+reduced effective sample sizes by an order of magnitude, irrespective
+of how recruitment was parameterized. Collectively, our results
 offer pragmatic guidance for efficiently parameterizing random effects
 in next-generation assessment platforms.
 
@@ -101,7 +106,8 @@ Carlo; state-space; recruitment; plus group
     cost grows with years
 -   Numbers-at-age random effects (or auxiliary variables) restore
     sparsity under maximum likelihood, but increase model complexity
--   [Eric: MCMC results]
+-   Under MCMC, process error in numbers-at-age, rather than sparsity,
+    governed sampling efficiency
 
 \newpage
 
@@ -263,8 +269,8 @@ of two components, which included: 1) a maximum likelihood component,
 wherein run times were evaluated across time series of increasing length
 to determine how the plus group interacts with this choice and whether
 auxiliary numbers-at-age random effects can recover sparsity, and 2) an
-MCMC component, wherein the same model was sampled using MCMC to
-determine whether the parameterization that is efficient under maximum
+exploratory MCMC component, wherein the same model was sampled using MCMC to
+evaluate whether the parameterization that is efficient under maximum
 likelihood also samples efficiently [MCMC comparison to be completed].
 Prior to describing each experiment, we first describe the recruitment
 processes and software tools utilized, and then outline the mechanism
@@ -437,9 +443,9 @@ exp_table <- data.frame(
   `2. Age-structured: MCMC component` = c(
     "AR(1), MA(1) recruitment",
     "states, innovations",
-    "[Eric: fill in]",
-    "MCMC (tmbstan, Stan) [results to be added]",
-    "100 simulated data sets per process"
+    "7 ages; plus group with deterministic survival; plus group with numbers-at-age random effects for ages 2+, process error SD estimated; 45 years",
+    "MCMC (NUTS via tmbstan and Stan)",
+    "One fit to each of the same 100 simulated data sets per process; 4 chains of 4,000 iterations"
   ),
   check.names = FALSE
 )
@@ -527,7 +533,7 @@ Throughout experiment 2, these factors were evaluated in two components.
 The maximum likelihood component evaluated run times across treatments
 of the plus group, for both time series of increasing length and
 replicated data sets at the scale of a typical assessment, while the
-MCMC component sampled the latter estimation models to evaluate whether
+exploratory MCMC component sampled the latter estimation models to evaluate whether
 the parameterization that is efficient under maximum likelihood also
 samples efficiently.
 
@@ -650,7 +656,44 @@ and diagnostics recorded as described above.
 
 ### MCMC component
 
-[Eric: fill in]
+The exploratory MCMC modeling was intended to evaluate whether
+conclusions from the maximum likelihood component carried over to MCMC,
+rather than to compare computational costs between estimation approaches. In
+contrast to the Laplace approximation, the no-U-turn sampler samples the
+fixed and random effects jointly and does not factorize the inner
+Hessian. Differences among parameterizations instead generally reflect
+the geometry of the joint posterior distribution (e.g., correlations
+among parameters and funnels) [@Betancourt_2019]. Each recruitment
+process and parameterization was combined with two treatments of
+survival, which included: 1) a plus group with deterministic survival
+(treatment 2 of the maximum likelihood component), and 2) a plus
+group with numbers-at-age for ages 2+ treated as random effects (
+treatment 4 of the maximum likelihood component), where the standard 
+deviation of the process error was
+estimated rather than fixed. Survival was therefore a 
+stochastic process under the second treatment (hereafter, deterministic 
+and stochastic survival), and eight estimation models were evaluated in 
+total (i.e., two processes, two parameterizations, and two treatments 
+of survival). As with the other standard deviation parameters, the 
+process error standard deviation was given an $N(0,1)$ prior on the log 
+scale, while all remaining parameters were given flat priors.
+
+Each estimation model was fitted to the same 100 simulated data sets per
+recruitment process that were used in the replicated maximum likelihood
+analysis, and thus assumed a plus group that was absent from the
+operating model, with stochastic survival additionally assuming a
+process error that was absent from the operating model. Models were
+sampled with NUTS via tmbstan [@Monnahan_2018], and were also re-coded
+independently in Stan [@Carpenter_2017] to confirm that both
+implementations described the same posterior. In both cases, we ran four
+chains of 4,000 iterations, discarding the first 2,000 as warm-up, with
+a target acceptance rate of 0.99.
+Sampling efficiency was summarized using the minimum effective sample
+size (ESS) across all parameters, and convergence was summarized using
+the potential scale reduction factor ($\hat{R}$), wherein a fit was
+considered to have converged if all parameters had $\hat{R} < 1.15$. We
+also report the stricter threshold of $\hat{R} < 1.01$
+[@Vehtari_2021]. 
 
 # Results
 
@@ -857,7 +900,25 @@ kable_word(mle_table,
 
 ### MCMC component
 
-[Eric: fill in]
+Under MCMC, sampling efficiency depended primarily on the treatment of
+survival, rather than the parameterization of recruitment (Table S1).
+With deterministic survival, 89--100 of 100 fits converged for
+each model, and the parameterization that was sparse under maximum
+likelihood also sampled more efficiently. For example, the median 
+minimum ESS from Stan was 815 for AR(1) recruitment with the states 
+parameterization, compared to 519 with the innovations parameterization, 
+and was 852 for MA(1) recruitment with the innovations parameterization, 
+compared to 443 with the states parameterization. By contrast, 
+stochastic survival reduced the median minimum ESS by approximately 
+an order of magnitude (13--64) for both parameterizations, and fewer fits converged, 
+particularly for MA(1) recruitment (41--55 of 100,
+compared to 86--92 for AR(1) recruitment). In exploratory fits to individual data sets, the
+process error standard deviation generally mixed most poorly for MA(1)
+recruitment, which is consistent with the funnel geometry that arises
+when random effects are centered on a small and weakly informed standard
+deviation [@Betancourt_2019]. Results were similar between tmbstan and
+Stan for all models (the number of converged fits differed by at
+most 6), which is consistent with both implementations describing the same joint posterior.
 
 # Discussion
 
@@ -911,8 +972,16 @@ that is justified on biological grounds (e.g., to account for unmodelled
 movement dynamics) [@Li_2026], with any computational benefits being
 viewed as a secondary consideration, particularly as attributing
 time-variation to an incorrect process can potentially lead to the
-provision of suboptimal management advice [@Szuwalski_2017]. [Eric:
-Something on MCMC?]
+provision of suboptimal management advice [@Szuwalski_2017]. Our
+exploratory MCMC results suggest an additional consideration -- in estimating
+process error in numbers-at-age, MCMC sampling efficiency and convergence 
+were reduced, irrespective of how recruitment was parameterized. Analysts 
+adopting similar process error models under MCMC may
+therefore need to consider alternative parameterizations of the
+numbers-at-age random effects (e.g., considering whether process error deviations
+should be centered or not),
+particularly when the process error standard deviation is small or
+weakly informed by data [@Betancourt_2019].
 
 Our findings contrast with general guidance from the Bayesian
 hierarchical modelling literature, which was developed for MCMC sampling
@@ -935,8 +1004,20 @@ random effects achieve sparsity as a by-product [@Nielsen_2014;
 @Stock_2021], as each survival equation then becomes a local term,
 although auxiliary random effects of this kind did not remedy a dense
 recruitment parameterization, and only reduced run times for long time
-series. [Eric: Some discussion on MCMC results on similarities and
-differences?]
+series. Our exploratory MCMC results were broadly consistent with this
+interpretation, as the parameterization that was sparse under
+maximum likelihood also sampled more efficiently when survival was
+deterministic. For AR(1) recruitment, sampling log-recruitment directly
+yielded larger effective sample sizes, which is consistent with
+the expectation that centered parameterizations are favored when the
+data are informative [@Betancourt_2019] (log recruitment being informed
+by catches and survey indices across multiple ages). However, these 
+sampling advantages were relatively small compared to the differences 
+under maximum likelihood, and largely disappeared when survival
+was stochastic (including process error in numbers-at-age had a larger
+influence on sampling efficiency). Together these results suggest that 
+the sparsity of the inner Hessian alone may not be a reliable indicator 
+of sampling efficiency under MCMC.
 
 Like many simulation studies, several aspects of this study were limited
 and could be expanded upon in future studies. First, the models explored
@@ -951,7 +1032,11 @@ deterministic plus group is therefore likely to be longer than reported
 here. Additionally, comparisons across time-series lengths were based on
 a single simulated time series for each process, and therefore reflect
 relative computational cost, rather than estimation performance, while
-MCMC was only applied to time series of 45 years. Furthermore, random
+MCMC was only applied to time series of 45 years. Additional 
+simulations with MCMC could be done in the future, including operating models
+with and without plus groups, exploring a range of process error standard deviations,
+and conducting sensitivity analyses on the priors that contribute to poor mixing. 
+Furthermore, random
 effects on other processes (e.g., selectivity, natural mortality, and
 weight-at-age), which are often modelled with correlations across ages,
 years, and cohorts [e.g., @Xu_2019; @Stock_2021b; @Cheng_2023], were not
