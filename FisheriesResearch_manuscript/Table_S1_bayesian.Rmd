@@ -1,0 +1,86 @@
+---
+title: 'Supplementary Material for Havron et al: '
+output: word_document
+editor_options:
+  markdown:
+    wrap: 72
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, warning = FALSE, message = FALSE)
+library(dplyr)
+library(tidyr)
+library(knitr)
+library(here)
+
+kable_word <- function(tab, caption, align, widths) {
+  out <- knitr::kable(tab, format = "pipe", caption = caption, align = align)
+  rule <- paste0(
+    ifelse(align == "r", "-", ":"),
+    strrep("-", widths - 2),
+    ifelse(align == "l", "-", ":")
+  )
+  out[grep("^\\|[:-]", out)[1]] <- paste0("|", paste(rule, collapse = "|"), "|")
+  out
+}
+```
+
+```{r mcmc-data}
+# good is sparse in MLE world
+# parameterization (AR(1) states, MA(1) innovations)
+mcmc_grid <- expand.grid(proc = c("ar", "ma"), re = c("good", "bad"),
+                         surv = c("det", "stoch"), stringsAsFactors = FALSE)
+mcmc <- bind_rows(lapply(seq_len(nrow(mcmc_grid)), function(k) {
+  g <- mcmc_grid[k, ]
+  readRDS(here(sprintf("bayes/%s_%s_%s_results.rds", g$proc, g$re, g$surv))) |>
+    mutate(process = if (g$proc == "ar") "AR(1)" else "MA(1)",
+           rec_re = if ((g$proc == "ar") == (g$re == "good")) "states" else "innovations",
+           sparse = g$re == "good",
+           survival = if (g$surv == "det") "Deterministic" else "Stochastic")
+})) |>
+  filter(method %in% c("tmbstan", "stan"))
+
+# summarize convergence across 2 levels (Rhat < 1.01, 1.15), 
+# median and quartiles of ESS / 100 iterations per combo
+mcmc_sum <- mcmc |>
+  group_by(process, survival, rec_re, sparse, method) |>
+  summarise(n = n(), conv = sum(max_rhat < 1.15), conv_strict = sum(max_rhat < 1.01),
+            rhat = median(max_rhat), ess = median(min_neff),
+            ess_lo = quantile(min_neff, 0.25), ess_hi = quantile(min_neff, 0.75),
+            .groups = "drop")
+stopifnot(nrow(mcmc_sum) == 16, all(mcmc_sum$n == 100))
+```
+
+The exploratory MCMC modeling is described in the main text (Methods,
+MCMC component). Each of eight estimation models (AR(1) or MA(1) recruitment;
+states or innovations as the random effect; deterministic or stochastic
+survival, both with a plus group) was fitted to each of 100 simulated
+data sets of 45 years, using the no-U-turn sampler via tmbstan and in
+Stan, with four chains of 4000 iterations (2000 warm-up) and a target
+acceptance rate of 0.99. Table S1 summarizes convergence and sampling
+efficiency across the 100 fits for each model and sampler.
+
+```{r table-s1}
+tab <- mcmc_sum |>
+  mutate(method = factor(method, levels = c("tmbstan", "stan"), labels = c("tmbstan", "Stan")),
+         rec_re = paste0(rec_re, ifelse(sparse, " (sparse)", " (dense)"))) |>
+  arrange(process, survival, desc(sparse), method)
+
+s1 <- data.frame(
+  Process = tab$process,
+  Survival = tab$survival,
+  `Random effect` = tab$rec_re,
+  Sampler = as.character(tab$method),
+  `Converged, R-hat < 1.15` = tab$conv,
+  `Converged, R-hat < 1.01` = tab$conv_strict,
+  `Max R-hat, median` = sprintf("%.3f", tab$rhat),
+  `Minimum ESS, median (IQR)` = sprintf("%.0f (%.0f–%.0f)", tab$ess, tab$ess_lo, tab$ess_hi),
+  check.names = FALSE
+)
+
+kable_word(s1,
+  caption = "Table S1. Exploratory MCMC component. Number of fits (of 100) where all parameters had R-hat below 1.15 or 1.01, the median across fits of the largest R-hat, and the median across fits of the minimum effective sample size (ESS) across all parameters, for each recruitment process, treatment of survival, random effect, and sampler. Sparse and dense refer to the inner Hessian under maximum likelihood without a plus group (i.e., states for AR(1), and innovations for MA(1)).",
+  align  = c("l", "l", "l", "l", "r", "r", "r", "r"),
+  widths = c(9, 15, 22, 9, 12, 12, 10, 18)
+)
+```
